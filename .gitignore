@@ -27,3 +27,6 @@ Thumbs.db
 
 # AWS keys
 *.pem
+
+# Pre-downloaded packages for offline Docker builds
+wheels/
