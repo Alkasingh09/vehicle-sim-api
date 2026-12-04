@@ -2,8 +2,10 @@
 Django>=5.2,<5.3            # Django 5.2 LTS
 djangorestframework>=3.16,<3.17
 
-# MySQL driver (C extension; compiled in the Docker builder stage)
-mysqlclient>=2.2,<2.3
+# MySQL driver: pure Python, so the image needs no OS packages or compilers.
+# cryptography enables MySQL 8's default caching_sha2_password login.
+PyMySQL>=1.1,<2.0
+cryptography>=43
 
 # Production WSGI server and static file serving
 gunicorn>=23.0,<24.0

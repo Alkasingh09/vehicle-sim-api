@@ -1,48 +1,37 @@
 # syntax=docker/dockerfile:1
 
-# ---------------------------------------------------------------------------
-# Stage 1: builder - compiles Python dependencies (mysqlclient needs a C
-# compiler and MySQL headers) into wheels. None of these build tools end up
-# in the final image.
-# ---------------------------------------------------------------------------
-FROM python:3.12-slim AS builder
-
-ENV PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential default-libmysqlclient-dev pkg-config \
-    && rm -rf /var/lib/apt/lists/*
-
-WORKDIR /build
-COPY requirements.txt .
-RUN pip wheel --wheel-dir /wheels -r requirements.txt
-
-
-# ---------------------------------------------------------------------------
-# Stage 2: runtime - small image with only the MySQL client library, the
-# prebuilt wheels and the application code, running as a non-root user.
-# ---------------------------------------------------------------------------
-FROM python:3.12-slim AS runtime
+# Small official Python image. No OS packages are installed: every dependency,
+# including the MySQL driver (PyMySQL), is pure Python or ships as a wheel.
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libmariadb3 \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system app \
+# Run the app as an unprivileged user instead of root.
+RUN groupadd --system app \
     && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app
 
 WORKDIR /app
 
-COPY --from=builder /wheels /wheels
-RUN pip install --no-index --find-links=/wheels /wheels/* && rm -rf /wheels
+# Install dependencies first so this layer is cached when only code changes.
+# If a local "wheels" folder exists (pre-downloaded packages, see README),
+# install from it with no network access; otherwise download from PyPI.
+COPY requirements.txt wheel[s] /tmp/build/
+RUN if ls /tmp/build/*.whl >/dev/null 2>&1; then \
+        pip install --no-index --find-links=/tmp/build -r /tmp/build/requirements.txt; \
+    else \
+        pip install --retries 10 --timeout 60 -r /tmp/build/requirements.txt; \
+    fi \
+    && rm -rf /tmp/build
 
 COPY --chown=app:app . .
-RUN chmod +x /app/entrypoint.sh && mkdir -p /app/staticfiles && chown app:app /app /app/staticfiles
+RUN rm -rf /app/wheels \
+    && sed -i "s/\r$//" /app/entrypoint.sh \
+    && chmod +x /app/entrypoint.sh \
+    && mkdir -p /app/staticfiles \
+    && chown app:app /app /app/staticfiles
 
 USER app
 

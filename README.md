@@ -59,9 +59,9 @@ MySQL is **not** published to the host. Only the `web` container can reach it, o
 | --- | --- |
 | Language | Python 3.12 |
 | Web framework | Django 5.2 LTS, Django REST Framework 3.16 |
-| Database | MySQL 8.4 (`mysqlclient` driver); SQLite for quick local tests |
+| Database | MySQL 8.4 (PyMySQL driver); SQLite for quick local tests |
 | App server | Gunicorn (3 workers), WhiteNoise for static files |
-| Containers | Docker (multi-stage build), Docker Compose |
+| Containers | Docker, Docker Compose |
 | Cloud | AWS EC2 (Ubuntu 24.04) |
 | OS / scripting | Linux, Bash, POSIX sh |
 | Version control | Git, GitHub |
@@ -160,7 +160,7 @@ docker compose exec web python manage.py createsuperuser
 
 | Command | What it does |
 | --- | --- |
-| `docker compose build` | Builds the `web` image from the `Dockerfile`. The builder stage compiles `mysqlclient` into a wheel; the runtime stage installs only the wheels and the MySQL client library. |
+| `docker compose build` | Builds the `web` image from the `Dockerfile`: starts from `python:3.12-slim`, installs `requirements.txt` with pip, and copies in the code. |
 | `docker compose up -d --build` | Builds if needed, creates the network and volume, starts `db`, waits until its healthcheck passes (`depends_on: condition: service_healthy`), then starts `web`. `-d` runs in the background. |
 | `docker compose ps` | Lists the containers with their state and health (`healthy`, `starting`, `unhealthy`). |
 | `docker compose logs -f web` | Follows the API logs: start-up, migrations, request logs, errors. |
@@ -173,7 +173,7 @@ docker compose exec web python manage.py createsuperuser
 | `docker images` / `docker image prune` | Lists images / removes dangling ones to free disk space. |
 
 Key Dockerfile choices:
-- **Multi-stage build**: compilers and header files stay in the builder stage, so the final image is smaller and has less attack surface.
+- **No OS packages**: the MySQL driver (PyMySQL) is pure Python, so the image needs no compilers or `apt-get`. Builds are faster, smaller and don't depend on Debian mirrors.
 - **Non-root user** (`app`): the process cannot modify system files even if compromised.
 - **Layer caching**: `requirements.txt` is copied and installed before the source code, so code changes don't reinstall dependencies.
 - **`entrypoint.sh`**: waits for MySQL, applies migrations, collects static files, then `exec`s Gunicorn so it receives shutdown signals correctly.
@@ -201,7 +201,7 @@ docker compose run --rm -e DB_ENGINE=sqlite web python manage.py makemigrations 
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt        # mysqlclient needs MySQL dev headers; see Troubleshooting
+pip install -r requirements.txt
 cp .env.example .env
 # For a quick start without MySQL, add to .env:  DB_ENGINE=sqlite  and  DJANGO_DEBUG=true
 python manage.py migrate
@@ -476,8 +476,8 @@ The `restart: unless-stopped` policy brings both containers back automatically a
 | `web` keeps restarting, logs say "MySQL did not become available" | Check that the MySQL values in `.env` match, then `docker compose logs db`. On first start MySQL can take ~30 s to initialise. |
 | `DisallowedHost` / HTTP 400 on EC2 | Add the public IP or domain to `DJANGO_ALLOWED_HOSTS`, then `docker compose up -d`. |
 | Changed DB password but login fails | MySQL only reads the password on first start. Run `docker compose down -v` (wipes data) and start again. |
-| `pip install mysqlclient` fails locally | Install headers: `sudo apt install default-libmysqlclient-dev build-essential pkg-config` (Ubuntu), or use `DB_ENGINE=sqlite`. |
-| `Authentication plugin 'caching_sha2_password' ... requires secure connection` | Use the older auth plugin: in `docker-compose.yml` set `image: mysql:8.0` and add `command: --default-authentication-plugin=mysql_native_password` under `db`, then `docker compose down -v && docker compose up -d --build`. |
+| `cryptography package is required for sha256_password or caching_sha2_password` | Rebuild so `cryptography` from `requirements.txt` is installed: `docker compose build --no-cache web`. |
+| `pip install` fails inside the build with `SSL: record layer failure` | The network is dropping downloads made from inside Docker. Download the packages on the host instead, then rebuild; the Dockerfile installs from `wheels/` automatically: `python -m pip download -r requirements.txt -d wheels --only-binary=:all: --python-version 3.12 --implementation cp --abi cp312 --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 --platform manylinux_2_34_x86_64` |
 | Port 80/8000 already in use | Change `APP_PORT` in `.env`. |
 | `permission denied` on `docker` | Log out and back in after `ec2_setup.sh`, or prefix with `sudo`. |
 

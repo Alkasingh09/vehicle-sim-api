@@ -8,9 +8,9 @@ if [ "${DB_ENGINE:-mysql}" = "mysql" ]; then
     retries=30
     until python - <<'PY'
 import os, sys
-import MySQLdb
+import pymysql
 try:
-    MySQLdb.connect(
+    pymysql.connect(
         host=os.environ.get("DB_HOST", "db"),
         port=int(os.environ.get("DB_PORT", "3306")),
         user=os.environ.get("MYSQL_USER", ""),
