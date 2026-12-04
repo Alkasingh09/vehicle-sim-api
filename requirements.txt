@@ -1,0 +1,13 @@
+# Web framework and REST API
+Django>=5.2,<5.3            # Django 5.2 LTS
+djangorestframework>=3.16,<3.17
+
+# MySQL driver (C extension; compiled in the Docker builder stage)
+mysqlclient>=2.2,<2.3
+
+# Production WSGI server and static file serving
+gunicorn>=23.0,<24.0
+whitenoise>=6.9,<7.0
+
+# Loads .env when running outside Docker
+python-dotenv>=1.0,<2.0
